@@ -401,3 +401,83 @@ func TestGeneratorInterface(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentRandRead(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := prng.NewConcurrent(src)
+
+	buf := make([]byte, 32)
+	n, err := rng.Read(buf)
+	if err != nil {
+		t.Fatalf("Read error: %v", err)
+	}
+	if n != len(buf) {
+		t.Fatalf("Read returned %d, want %d", n, len(buf))
+	}
+
+	allZero := true
+	for _, b := range buf {
+		if b != 0 {
+			allZero = false
+			break
+		}
+	}
+	if allZero {
+		t.Error("Read returned all zeros")
+	}
+}
+
+func TestReadEdgeCases(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := prng.New(src)
+
+	t.Run("ZeroLength", func(t *testing.T) {
+		buf := []byte{}
+		n, err := rng.Read(buf)
+		if err != nil {
+			t.Fatalf("Read error: %v", err)
+		}
+		if n != 0 {
+			t.Fatalf("Read returned %d, want 0", n)
+		}
+	})
+
+	t.Run("ShortBuffer", func(t *testing.T) {
+		buf := make([]byte, 3)
+		n, err := rng.Read(buf)
+		if err != nil {
+			t.Fatalf("Read error: %v", err)
+		}
+		if n != 3 {
+			t.Fatalf("Read returned %d, want 3", n)
+		}
+	})
+
+	t.Run("ExactlyEightBytes", func(t *testing.T) {
+		buf := make([]byte, 8)
+		n, err := rng.Read(buf)
+		if err != nil {
+			t.Fatalf("Read error: %v", err)
+		}
+		if n != 8 {
+			t.Fatalf("Read returned %d, want 8", n)
+		}
+	})
+}
+
+func TestConcurrentRandAppendBinary(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := prng.NewConcurrent(src)
+
+	prefix := []byte("prefix:")
+	result, err := rng.AppendBinary(prefix)
+	if err != nil {
+		t.Fatalf("AppendBinary error: %v", err)
+	}
+	if len(result) <= len(prefix) {
+		t.Error("AppendBinary did not append state")
+	}
+	if string(result[:len(prefix)]) != "prefix:" {
+		t.Error("AppendBinary did not preserve prefix")
+	}
+}

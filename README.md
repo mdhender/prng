@@ -1,6 +1,9 @@
 # prng
 
-A Go library that wraps `math/rand/v2` Sources (ChaCha8) to provide both `rand.Rand` functionality and state serialization via `MarshalBinary`/`UnmarshalBinary`.
+A Go library that wraps `math/rand/v2` Sources (e.g. ChaCha8, PCG) to provide both `rand.Rand` functionality and state serialization via `MarshalBinary`/`UnmarshalBinary`.
+
+> ⚠️ This package is **not** suitable for cryptographic use.
+> For security-sensitive applications, use `crypto/rand` instead.
 
 Features:
 - **Rand**: Single-threaded PRNG (no mutex overhead)
@@ -69,6 +72,16 @@ func main() {
     wg.Wait()
 }
 ```
+
+### Determinism and Concurrency
+
+`ConcurrentRand` ensures that concurrent access from multiple goroutines is race-free and that the internal state remains consistent.
+
+However, the **order of random draws** still depends on goroutine scheduling. If the relative timing of calls changes between runs, the sequence of random values will also change.
+
+For fully reproducible simulations, prefer:
+- A single goroutine driving the PRNG, or
+- Independent PRNG instances (with known seeds) per goroutine, and deterministic coordination.
 
 ### Using the Generator Interface
 
@@ -139,6 +152,18 @@ func main() {
     fmt.Println(rng.IntN(100)) // same as second post-save value
 }
 ```
+
+### Compatibility of Serialized State
+
+This library forwards `MarshalBinary` / `UnmarshalBinary` to the underlying `math/rand/v2` source (e.g. `*rand.ChaCha8`).
+
+As a result:
+- The binary state format is determined by the Go standard library implementation.
+- There is **no guarantee** that serialized state will remain compatible across different Go versions or when changing the underlying source type.
+
+If you need long-term, cross-version compatibility for saved games or simulations, you should:
+- Pin your Go toolchain version, or
+- Implement a custom `Source` with a stable, documented binary format.
 
 ### Saving and Restoring State with SQLite3
 

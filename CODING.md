@@ -38,6 +38,8 @@ Methods:
 ### Generator (interface)
 Common interface for both Rand and ConcurrentRand. Includes all random generation methods plus state serialization.
 
+**Stability note**: The `Generator` interface should be treated as stable post-v1. Avoid adding methods to `Generator`; introduce a new interface (e.g., `GeneratorEx`) instead if additional behavior is needed.
+
 ### Rand (struct)
 Single-threaded PRNG wrapper (no mutex overhead). Wraps a Source to provide:
 1. All `rand.Rand` methods (Int, Float64, Perm, Shuffle, etc.)
