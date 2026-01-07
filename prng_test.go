@@ -1,0 +1,301 @@
+package prng
+
+import (
+	"math/rand/v2"
+	"testing"
+)
+
+func TestNew(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := New(src)
+	if rng == nil {
+		t.Fatal("New returned nil")
+	}
+}
+
+func TestRandMethods(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := New(src)
+
+	t.Run("Int", func(t *testing.T) {
+		n := rng.Int()
+		if n < 0 {
+			t.Errorf("Int returned negative: %d", n)
+		}
+	})
+
+	t.Run("IntN", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			n := rng.IntN(10)
+			if n < 0 || n >= 10 {
+				t.Errorf("IntN(10) returned %d, want [0,10)", n)
+			}
+		}
+	})
+
+	t.Run("Int32", func(t *testing.T) {
+		n := rng.Int32()
+		if n < 0 {
+			t.Errorf("Int32 returned negative: %d", n)
+		}
+	})
+
+	t.Run("Int32N", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			n := rng.Int32N(10)
+			if n < 0 || n >= 10 {
+				t.Errorf("Int32N(10) returned %d, want [0,10)", n)
+			}
+		}
+	})
+
+	t.Run("Int64", func(t *testing.T) {
+		n := rng.Int64()
+		if n < 0 {
+			t.Errorf("Int64 returned negative: %d", n)
+		}
+	})
+
+	t.Run("Int64N", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			n := rng.Int64N(10)
+			if n < 0 || n >= 10 {
+				t.Errorf("Int64N(10) returned %d, want [0,10)", n)
+			}
+		}
+	})
+
+	t.Run("Uint", func(t *testing.T) {
+		_ = rng.Uint() // just ensure no panic
+	})
+
+	t.Run("Uint32", func(t *testing.T) {
+		_ = rng.Uint32()
+	})
+
+	t.Run("Uint32N", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			n := rng.Uint32N(10)
+			if n >= 10 {
+				t.Errorf("Uint32N(10) returned %d, want [0,10)", n)
+			}
+		}
+	})
+
+	t.Run("Uint64", func(t *testing.T) {
+		_ = rng.Uint64()
+	})
+
+	t.Run("Uint64N", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			n := rng.Uint64N(10)
+			if n >= 10 {
+				t.Errorf("Uint64N(10) returned %d, want [0,10)", n)
+			}
+		}
+	})
+
+	t.Run("UintN", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			n := rng.UintN(10)
+			if n >= 10 {
+				t.Errorf("UintN(10) returned %d, want [0,10)", n)
+			}
+		}
+	})
+
+	t.Run("Float32", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			f := rng.Float32()
+			if f < 0 || f >= 1 {
+				t.Errorf("Float32 returned %f, want [0,1)", f)
+			}
+		}
+	})
+
+	t.Run("Float64", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			f := rng.Float64()
+			if f < 0 || f >= 1 {
+				t.Errorf("Float64 returned %f, want [0,1)", f)
+			}
+		}
+	})
+
+	t.Run("ExpFloat64", func(t *testing.T) {
+		f := rng.ExpFloat64()
+		if f <= 0 {
+			t.Errorf("ExpFloat64 returned %f, want > 0", f)
+		}
+	})
+
+	t.Run("NormFloat64", func(t *testing.T) {
+		_ = rng.NormFloat64() // can be any value, just ensure no panic
+	})
+
+	t.Run("Perm", func(t *testing.T) {
+		perm := rng.Perm(10)
+		if len(perm) != 10 {
+			t.Errorf("Perm(10) returned slice of length %d", len(perm))
+		}
+		seen := make(map[int]bool)
+		for _, v := range perm {
+			if v < 0 || v >= 10 {
+				t.Errorf("Perm(10) contains %d", v)
+			}
+			if seen[v] {
+				t.Errorf("Perm(10) contains duplicate %d", v)
+			}
+			seen[v] = true
+		}
+	})
+
+	t.Run("Shuffle", func(t *testing.T) {
+		slice := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}
+		rng.Shuffle(len(slice), func(i, j int) {
+			slice[i], slice[j] = slice[j], slice[i]
+		})
+		// Verify all elements still present
+		seen := make(map[int]bool)
+		for _, v := range slice {
+			seen[v] = true
+		}
+		if len(seen) != 10 {
+			t.Error("Shuffle lost elements")
+		}
+	})
+}
+
+func TestRead(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := New(src)
+
+	buf := make([]byte, 32)
+	n, err := rng.Read(buf)
+	if err != nil {
+		t.Fatalf("Read error: %v", err)
+	}
+	if n != 32 {
+		t.Errorf("Read returned %d bytes, want 32", n)
+	}
+
+	// Verify not all zeros
+	allZero := true
+	for _, b := range buf {
+		if b != 0 {
+			allZero = false
+			break
+		}
+	}
+	if allZero {
+		t.Error("Read returned all zeros")
+	}
+}
+
+func TestMarshalUnmarshal(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := New(src)
+
+	// Generate some values to advance state
+	for i := 0; i < 10; i++ {
+		rng.IntN(100)
+	}
+
+	// Save state
+	state, err := rng.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary error: %v", err)
+	}
+	if len(state) == 0 {
+		t.Fatal("MarshalBinary returned empty slice")
+	}
+
+	// Generate values after save
+	val1 := rng.IntN(1000)
+	val2 := rng.IntN(1000)
+	val3 := rng.IntN(1000)
+
+	// Restore state
+	if err := rng.UnmarshalBinary(state); err != nil {
+		t.Fatalf("UnmarshalBinary error: %v", err)
+	}
+
+	// Verify same values produced
+	if got := rng.IntN(1000); got != val1 {
+		t.Errorf("After restore: got %d, want %d", got, val1)
+	}
+	if got := rng.IntN(1000); got != val2 {
+		t.Errorf("After restore: got %d, want %d", got, val2)
+	}
+	if got := rng.IntN(1000); got != val3 {
+		t.Errorf("After restore: got %d, want %d", got, val3)
+	}
+}
+
+func TestAppendBinary(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := New(src)
+
+	prefix := []byte("prefix:")
+	result, err := rng.AppendBinary(prefix)
+	if err != nil {
+		t.Fatalf("AppendBinary error: %v", err)
+	}
+	if len(result) <= len(prefix) {
+		t.Error("AppendBinary did not append state")
+	}
+	if string(result[:len(prefix)]) != "prefix:" {
+		t.Error("AppendBinary did not preserve prefix")
+	}
+}
+
+func TestSeed(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := New(src)
+
+	// Generate some values
+	rng.IntN(100)
+	rng.IntN(100)
+
+	// Re-seed with same seed
+	rng.Seed([32]byte{1, 2, 3})
+
+	// Create fresh instance with same seed
+	src2 := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng2 := New(src2)
+
+	// Should produce same sequence
+	for i := 0; i < 10; i++ {
+		v1 := rng.IntN(1000)
+		v2 := rng2.IntN(1000)
+		if v1 != v2 {
+			t.Errorf("After Seed, value %d: got %d, want %d", i, v1, v2)
+		}
+	}
+}
+
+func TestDeterminism(t *testing.T) {
+	seed := [32]byte{42}
+
+	src1 := rand.NewChaCha8(seed)
+	rng1 := New(src1)
+
+	src2 := rand.NewChaCha8(seed)
+	rng2 := New(src2)
+
+	for i := 0; i < 100; i++ {
+		v1 := rng1.Uint64()
+		v2 := rng2.Uint64()
+		if v1 != v2 {
+			t.Fatalf("Determinism failed at iteration %d: %d != %d", i, v1, v2)
+		}
+	}
+}
+
+func TestRandSatisfiesSource(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{})
+	rng := New(src)
+
+	// Compile-time check is in prng.go, but verify at runtime too
+	var _ rand.Source = rng
+}
