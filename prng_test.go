@@ -481,3 +481,152 @@ func TestConcurrentRandAppendBinary(t *testing.T) {
 		t.Error("AppendBinary did not preserve prefix")
 	}
 }
+
+func TestRandChild(t *testing.T) {
+	src := rand.NewPCG(12345, 67891)
+	rng := prng.New(src)
+
+	child := rng.Child()
+	if child == nil {
+		t.Fatal("Child returned nil")
+	}
+
+	_ = child.Uint64()
+}
+
+func TestRandChildProducesDifferentSequence(t *testing.T) {
+	src := rand.NewPCG(12345, 67891)
+	rng := prng.New(src)
+
+	child := rng.Child()
+
+	parentVals := make([]uint64, 10)
+	childVals := make([]uint64, 10)
+
+	for i := 0; i < 10; i++ {
+		parentVals[i] = rng.Uint64()
+		childVals[i] = child.Uint64()
+	}
+
+	matches := 0
+	for i := 0; i < 10; i++ {
+		if parentVals[i] == childVals[i] {
+			matches++
+		}
+	}
+	if matches == 10 {
+		t.Error("Child produces identical sequence to parent")
+	}
+}
+
+func TestRandChildrenAreDifferent(t *testing.T) {
+	src := rand.NewPCG(12345, 67891)
+	rng := prng.New(src)
+
+	child1 := rng.Child()
+	child2 := rng.Child()
+
+	for i := 0; i < 10; i++ {
+		v1 := child1.Uint64()
+		v2 := child2.Uint64()
+		if v1 == v2 {
+			t.Errorf("Children produced same value at iteration %d: %d", i, v1)
+		}
+	}
+}
+
+func TestRandChildDeterminism(t *testing.T) {
+	src1 := rand.NewPCG(12345, 67891)
+	rng1 := prng.New(src1)
+
+	src2 := rand.NewPCG(12345, 67891)
+	rng2 := prng.New(src2)
+
+	child1 := rng1.Child()
+	child2 := rng2.Child()
+
+	for i := 0; i < 100; i++ {
+		v1 := child1.Uint64()
+		v2 := child2.Uint64()
+		if v1 != v2 {
+			t.Fatalf("Child determinism failed at iteration %d: %d != %d", i, v1, v2)
+		}
+	}
+}
+
+func TestConcurrentRandChild(t *testing.T) {
+	src := rand.NewPCG(12345, 67891)
+	rng := prng.NewConcurrent(src)
+
+	child := rng.Child()
+	if child == nil {
+		t.Fatal("Child returned nil")
+	}
+
+	_ = child.Uint64()
+}
+
+func TestConcurrentRandChildrenAreDifferent(t *testing.T) {
+	src := rand.NewPCG(12345, 67891)
+	rng := prng.NewConcurrent(src)
+
+	child1 := rng.Child()
+	child2 := rng.Child()
+
+	for i := 0; i < 10; i++ {
+		v1 := child1.Uint64()
+		v2 := child2.Uint64()
+		if v1 == v2 {
+			t.Errorf("Children produced same value at iteration %d: %d", i, v1)
+		}
+	}
+}
+
+func TestChildConsistencyBetweenRandAndConcurrent(t *testing.T) {
+	src1 := rand.NewPCG(12345, 67891)
+	rng := prng.New(src1)
+
+	src2 := rand.NewPCG(12345, 67891)
+	crng := prng.NewConcurrent(src2)
+
+	child := rng.Child()
+	cchild := crng.Child()
+
+	for i := 0; i < 100; i++ {
+		v1 := child.Uint64()
+		v2 := cchild.Uint64()
+		if v1 != v2 {
+			t.Fatalf("Rand.Child and ConcurrentRand.Child differ at iteration %d: %d != %d", i, v1, v2)
+		}
+	}
+}
+
+func TestChildConcurrentAccess(t *testing.T) {
+	src := rand.NewPCG(12345, 67891)
+	rng := prng.NewConcurrent(src)
+
+	var wg sync.WaitGroup
+	const goroutines = 10
+
+	children := make([]*prng.ConcurrentRand, goroutines)
+	var mu sync.Mutex
+
+	for g := 0; g < goroutines; g++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			child := rng.Child()
+			mu.Lock()
+			children[idx] = child
+			mu.Unlock()
+		}(g)
+	}
+
+	wg.Wait()
+
+	for i, c := range children {
+		if c == nil {
+			t.Errorf("Child %d is nil", i)
+		}
+	}
+}

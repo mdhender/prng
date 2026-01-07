@@ -82,6 +82,31 @@ type Rand struct {
 	r   *rand.Rand
 }
 
+// Child returns a new Rand that uses a seed derived from the current state.
+// It changes the state of the original Rand so that subsequent calls to Child
+// will return different generators.
+func (r *Rand) Child() *Rand {
+	mix := func(state uint64) uint64 {
+		state += 0x9e3779b97f4a7c15
+		z := state
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		return z ^ (z >> 31)
+	}
+
+	// This function MUST consume exactly two Uint64 values from rng, in this order.
+	seed := r.r.Uint64()
+	seq := r.r.Uint64()
+
+	seed = mix(seed)
+	seq = mix(seq)
+
+	// seq MUST be odd for PCG stream selection (see PCG 64/64)
+	seq |= 1
+
+	return New(rand.NewPCG(seed, seq))
+}
+
 // ExpFloat64 returns an exponentially distributed float64 in the range (0, +math.MaxFloat64].
 func (r *Rand) ExpFloat64() float64 { return r.r.ExpFloat64() }
 
@@ -175,6 +200,15 @@ func (r *Rand) UnmarshalBinary(data []byte) error { return r.src.UnmarshalBinary
 type ConcurrentRand struct {
 	mu sync.Mutex
 	r  *Rand
+}
+
+// Child returns a new ConcurrentRand that uses a seed derived from the current state.
+// It changes the state of the original ConcurrentRand so that subsequent calls to Child
+// will return different generators.
+func (cr *ConcurrentRand) Child() *ConcurrentRand {
+	cr.mu.Lock()
+	defer cr.mu.Unlock()
+	return &ConcurrentRand{r: cr.r.Child()}
 }
 
 func (cr *ConcurrentRand) ExpFloat64() float64 {

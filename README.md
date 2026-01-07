@@ -83,6 +83,54 @@ For fully reproducible simulations, prefer:
 - A single goroutine driving the PRNG, or
 - Independent PRNG instances (with known seeds) per goroutine, and deterministic coordination.
 
+### Creating Child Generators
+
+The `Child()` method creates an independent PRNG seeded from the parent's current state. This is useful for:
+- Giving each subsystem or goroutine its own deterministic stream
+- Creating reproducible sub-simulations without affecting the parent sequence
+
+```go
+package main
+
+import (
+    "fmt"
+    "math/rand/v2"
+
+    "github.com/mdhender/prng"
+)
+
+func main() {
+    src := rand.NewPCG(12345, 67891)
+    rng := prng.New(src)
+
+    // Create independent child generators
+    physics := rng.Child()
+    ai := rng.Child()
+
+    // Each child has its own deterministic sequence
+    fmt.Println("Physics:", physics.Float64())
+    fmt.Println("AI:", ai.IntN(100))
+
+    // Parent continues with its own sequence
+    fmt.Println("Parent:", rng.IntN(1000))
+}
+```
+
+Key properties of `Child()`:
+- **Deterministic**: Same parent state always produces the same child sequence
+- **Independent**: Children do not share state with parent or siblings
+- **Consumes parent state**: Each `Child()` call advances the parent's state, so successive children differ
+
+For concurrent use, `ConcurrentRand.Child()` returns a `*ConcurrentRand`:
+
+```go
+src := rand.NewPCG(12345, 67891)
+rng := prng.NewConcurrent(src)
+
+// Safe to call from multiple goroutines
+child := rng.Child() // returns *ConcurrentRand
+```
+
 ### Using the Generator Interface
 
 ```go
