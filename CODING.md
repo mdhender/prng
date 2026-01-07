@@ -15,8 +15,8 @@ go vet ./...            # Static analysis
 
 ```
 prng/
-├── prng.go          # Main implementation: New(), Source, Rand
-├── prng_test.go     # Unit tests
+├── prng.go          # Main implementation: New(), NewConcurrent(), Source, Rand, ConcurrentRand, Generator
+├── prng_test.go     # Unit tests (external: package prng_test)
 ├── README.md        # User documentation
 ├── LICENSE          # MIT license
 └── AGENTS.md        # Agent instructions
@@ -34,23 +34,33 @@ Methods:
 - `MarshalBinary() ([]byte, error)` — serialize state
 - `UnmarshalBinary([]byte) error` — restore state
 - `AppendBinary([]byte) ([]byte, error)` — append state to slice
-- `Read([]byte) (int, error)` — fill buffer with random bytes
-- `Seed([32]byte)` — reinitialize with seed
+
+### Generator (interface)
+Common interface for both Rand and ConcurrentRand. Includes all random generation methods plus state serialization.
 
 ### Rand (struct)
-Wraps a Source to provide:
+Single-threaded PRNG wrapper (no mutex overhead). Wraps a Source to provide:
 1. All `rand.Rand` methods (Int, Float64, Perm, Shuffle, etc.)
-2. State serialization via embedded Source methods
+2. State serialization via Source methods
+3. `Read([]byte) (int, error)` for filling buffers with random bytes
 
 Internal fields:
 - `src Source` — the underlying source for state operations
 - `r *rand.Rand` — stdlib Rand for number generation
 
+### ConcurrentRand (struct)
+Thread-safe PRNG with mutex protection. Wraps a Rand with sync.Mutex.
+
+Internal fields:
+- `mu sync.Mutex` — protects all operations
+- `r *Rand` — the underlying Rand
+
 ## Design Decisions
 
 1. **Delegation pattern**: Random methods delegate to `r.r`, state methods delegate to `r.src`
-2. **Interface satisfaction**: `Rand` satisfies `rand.Source` (compile-time check in prng.go)
+2. **Interface satisfaction**: Both `*Rand` and `*ConcurrentRand` satisfy `rand.Source` and `Generator`
 3. **No external deps**: stdlib only, keeps the package minimal
+4. **External tests**: Tests use `package prng_test` to verify public API sufficiency
 
 ## Code Conventions
 
@@ -61,7 +71,7 @@ Internal fields:
 - **Naming**: 
   - Exported: `CamelCase`
   - Unexported: `camelCase`
-  - Receivers: single letter (`r` for Rand)
+  - Receivers: single letter (`r` for Rand, `cr` for ConcurrentRand)
 
 ## Adding New Methods
 
@@ -70,6 +80,8 @@ When adding methods to Rand:
 2. If it's a state/serialization method → delegate to `r.src`
 3. Add doc comment describing behavior
 4. Add corresponding test in prng_test.go
+5. Add matching method to ConcurrentRand (with mutex protection)
+6. Add method to Generator interface if appropriate
 
 ## Testing Guidelines
 
@@ -77,3 +89,4 @@ When adding methods to Rand:
 - Verify determinism: same seed → same sequence
 - Test state round-trip: Marshal → Unmarshal → same values
 - Use subtests for related methods
+- Test concurrent access with race detector (`go test -race`)

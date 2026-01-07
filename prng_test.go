@@ -1,13 +1,16 @@
-package prng
+package prng_test
 
 import (
 	"math/rand/v2"
+	"sync"
 	"testing"
+
+	"github.com/mdhender/prng"
 )
 
 func TestNew(t *testing.T) {
 	src := rand.NewChaCha8([32]byte{1, 2, 3})
-	rng := New(src)
+	rng := prng.New(src)
 	if rng == nil {
 		t.Fatal("New returned nil")
 	}
@@ -15,7 +18,7 @@ func TestNew(t *testing.T) {
 
 func TestRandMethods(t *testing.T) {
 	src := rand.NewChaCha8([32]byte{1, 2, 3})
-	rng := New(src)
+	rng := prng.New(src)
 
 	t.Run("Int", func(t *testing.T) {
 		n := rng.Int()
@@ -168,7 +171,7 @@ func TestRandMethods(t *testing.T) {
 
 func TestRead(t *testing.T) {
 	src := rand.NewChaCha8([32]byte{1, 2, 3})
-	rng := New(src)
+	rng := prng.New(src)
 
 	buf := make([]byte, 32)
 	n, err := rng.Read(buf)
@@ -194,7 +197,7 @@ func TestRead(t *testing.T) {
 
 func TestMarshalUnmarshal(t *testing.T) {
 	src := rand.NewChaCha8([32]byte{1, 2, 3})
-	rng := New(src)
+	rng := prng.New(src)
 
 	// Generate some values to advance state
 	for i := 0; i < 10; i++ {
@@ -234,7 +237,7 @@ func TestMarshalUnmarshal(t *testing.T) {
 
 func TestAppendBinary(t *testing.T) {
 	src := rand.NewChaCha8([32]byte{1, 2, 3})
-	rng := New(src)
+	rng := prng.New(src)
 
 	prefix := []byte("prefix:")
 	result, err := rng.AppendBinary(prefix)
@@ -249,39 +252,14 @@ func TestAppendBinary(t *testing.T) {
 	}
 }
 
-func TestSeed(t *testing.T) {
-	src := rand.NewChaCha8([32]byte{1, 2, 3})
-	rng := New(src)
-
-	// Generate some values
-	rng.IntN(100)
-	rng.IntN(100)
-
-	// Re-seed with same seed
-	rng.Seed([32]byte{1, 2, 3})
-
-	// Create fresh instance with same seed
-	src2 := rand.NewChaCha8([32]byte{1, 2, 3})
-	rng2 := New(src2)
-
-	// Should produce same sequence
-	for i := 0; i < 10; i++ {
-		v1 := rng.IntN(1000)
-		v2 := rng2.IntN(1000)
-		if v1 != v2 {
-			t.Errorf("After Seed, value %d: got %d, want %d", i, v1, v2)
-		}
-	}
-}
-
 func TestDeterminism(t *testing.T) {
 	seed := [32]byte{42}
 
 	src1 := rand.NewChaCha8(seed)
-	rng1 := New(src1)
+	rng1 := prng.New(src1)
 
 	src2 := rand.NewChaCha8(seed)
-	rng2 := New(src2)
+	rng2 := prng.New(src2)
 
 	for i := 0; i < 100; i++ {
 		v1 := rng1.Uint64()
@@ -294,8 +272,132 @@ func TestDeterminism(t *testing.T) {
 
 func TestRandSatisfiesSource(t *testing.T) {
 	src := rand.NewChaCha8([32]byte{})
-	rng := New(src)
+	rng := prng.New(src)
 
 	// Compile-time check is in prng.go, but verify at runtime too
 	var _ rand.Source = rng
+}
+
+func TestNewConcurrent(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := prng.NewConcurrent(src)
+	if rng == nil {
+		t.Fatal("NewConcurrent returned nil")
+	}
+}
+
+func TestConcurrentRandMethods(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := prng.NewConcurrent(src)
+
+	t.Run("Int", func(t *testing.T) {
+		n := rng.Int()
+		if n < 0 {
+			t.Errorf("Int returned negative: %d", n)
+		}
+	})
+
+	t.Run("IntN", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			n := rng.IntN(10)
+			if n < 0 || n >= 10 {
+				t.Errorf("IntN(10) returned %d, want [0,10)", n)
+			}
+		}
+	})
+
+	t.Run("Float64", func(t *testing.T) {
+		for i := 0; i < 100; i++ {
+			f := rng.Float64()
+			if f < 0 || f >= 1 {
+				t.Errorf("Float64 returned %f, want [0,1)", f)
+			}
+		}
+	})
+
+	t.Run("Uint64", func(t *testing.T) {
+		_ = rng.Uint64()
+	})
+
+	t.Run("Perm", func(t *testing.T) {
+		perm := rng.Perm(10)
+		if len(perm) != 10 {
+			t.Errorf("Perm(10) returned slice of length %d", len(perm))
+		}
+	})
+}
+
+func TestConcurrentRandStateOperations(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := prng.NewConcurrent(src)
+
+	for i := 0; i < 10; i++ {
+		rng.IntN(100)
+	}
+
+	state, err := rng.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary error: %v", err)
+	}
+
+	val1 := rng.IntN(1000)
+	val2 := rng.IntN(1000)
+
+	if err := rng.UnmarshalBinary(state); err != nil {
+		t.Fatalf("UnmarshalBinary error: %v", err)
+	}
+
+	if got := rng.IntN(1000); got != val1 {
+		t.Errorf("After restore: got %d, want %d", got, val1)
+	}
+	if got := rng.IntN(1000); got != val2 {
+		t.Errorf("After restore: got %d, want %d", got, val2)
+	}
+}
+
+func TestConcurrentAccess(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{1, 2, 3})
+	rng := prng.NewConcurrent(src)
+
+	var wg sync.WaitGroup
+	const goroutines = 10
+	const iterations = 1000
+
+	for g := 0; g < goroutines; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < iterations; i++ {
+				rng.IntN(100)
+			}
+		}()
+	}
+
+	wg.Wait()
+}
+
+func TestConcurrentSatisfiesGenerator(t *testing.T) {
+	src := rand.NewChaCha8([32]byte{})
+	rng := prng.NewConcurrent(src)
+
+	var _ prng.Generator = rng
+	var _ rand.Source = rng
+}
+
+func TestGeneratorInterface(t *testing.T) {
+	seed := [32]byte{42}
+
+	src1 := rand.NewChaCha8(seed)
+	var g1 prng.Generator = prng.New(src1)
+
+	src2 := rand.NewChaCha8(seed)
+	var g2 prng.Generator = prng.NewConcurrent(src2)
+
+	for i := 0; i < 100; i++ {
+		v1 := g1.IntN(1000)
+		v2 := g2.IntN(1000)
+		if v1 != v2 {
+			t.Fatalf("Generator outputs differ at iteration %d: Rand=%d, ConcurrentRand=%d", i, v1, v2)
+		}
+	}
 }

@@ -1,6 +1,15 @@
 # prng
 
-A Go library that wraps `math/rand/v2` Sources (ChaCha8, PCG) to provide both `rand.Rand` functionality and state serialization via `MarshalBinary`/`UnmarshalBinary`.
+A Go library that wraps `math/rand/v2` Sources (ChaCha8) to provide both `rand.Rand` functionality and state serialization via `MarshalBinary`/`UnmarshalBinary`.
+
+Features:
+- **Rand**: Single-threaded PRNG (no mutex overhead)
+- **ConcurrentRand**: Thread-safe PRNG with mutex protection
+- **Generator**: Common interface for both types
+
+## Requirements
+
+- Go 1.23 or later
 
 ## Installation
 
@@ -30,6 +39,63 @@ func main() {
     n := rng.IntN(100)
     f := rng.Float64()
     perm := rng.Perm(10)
+}
+```
+
+### Concurrent Usage
+
+```go
+package main
+
+import (
+    "math/rand/v2"
+    "sync"
+
+    "github.com/mdhender/prng"
+)
+
+func main() {
+    src := rand.NewChaCha8([32]byte{1, 2, 3})
+    rng := prng.NewConcurrent(src) // safe for concurrent use
+
+    var wg sync.WaitGroup
+    for i := 0; i < 10; i++ {
+        wg.Add(1)
+        go func() {
+            defer wg.Done()
+            _ = rng.IntN(100)
+        }()
+    }
+    wg.Wait()
+}
+```
+
+### Using the Generator Interface
+
+```go
+package main
+
+import (
+    "fmt"
+    "math/rand/v2"
+
+    "github.com/mdhender/prng"
+)
+
+func rollDice(g prng.Generator) int {
+    return g.IntN(6) + 1
+}
+
+func main() {
+    src := rand.NewChaCha8([32]byte{1, 2, 3})
+
+    // Works with either type
+    rng := prng.New(src)
+    fmt.Println(rollDice(rng))
+
+    src2 := rand.NewChaCha8([32]byte{4, 5, 6})
+    crng := prng.NewConcurrent(src2)
+    fmt.Println(rollDice(crng))
 }
 ```
 
@@ -165,20 +231,54 @@ func restoreState(db *sql.DB, name string, rng *prng.Rand) error {
 
 ## Source Interface
 
-The `Source` interface extends `rand.Source` with serialization methods:
+The `Source` interface defines a serializable random source:
 
 ```go
 type Source interface {
+    Uint64() uint64
     AppendBinary(b []byte) ([]byte, error)
     MarshalBinary() ([]byte, error)
-    Read(p []byte) (n int, err error)
-    Seed(seed [32]byte)
-    Uint64() uint64
     UnmarshalBinary(data []byte) error
 }
 ```
 
 Both `*rand.ChaCha8` and `*rand.PCG` from `math/rand/v2` satisfy this interface.
+
+## Generator Interface
+
+The `Generator` interface is satisfied by both `*Rand` and `*ConcurrentRand`:
+
+```go
+type Generator interface {
+    // Random number generation
+    ExpFloat64() float64
+    Float32() float32
+    Float64() float64
+    Int() int
+    Int32() int32
+    Int32N(n int32) int32
+    Int64() int64
+    Int64N(n int64) int64
+    IntN(n int) int
+    NormFloat64() float64
+    Perm(n int) []int
+    Shuffle(n int, swap func(i, j int))
+    Uint() uint
+    Uint32() uint32
+    Uint32N(n uint32) uint32
+    Uint64() uint64
+    Uint64N(n uint64) uint64
+    UintN(n uint) uint
+
+    // Read fills p with random bytes
+    Read(p []byte) (n int, err error)
+
+    // State serialization
+    AppendBinary(b []byte) ([]byte, error)
+    MarshalBinary() ([]byte, error)
+    UnmarshalBinary(data []byte) error
+}
+```
 
 ## License
 
